@@ -1,4 +1,8 @@
 import { useState, useRef, useEffect } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { apiRequest } from '@/lib/queryClient'
+import { useToast } from '@/hooks/use-toast'
+import { isUnauthorizedError } from '@/lib/authUtils'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -12,6 +16,11 @@ interface ChatMessage {
   content: string
   timestamp: Date
   isArabic?: boolean
+}
+
+interface ChatResponse {
+  response: string
+  messageId: string
 }
 
 interface ChatInterfaceProps {
@@ -42,8 +51,46 @@ export default function ChatInterface({
     }
   ])
   const [inputMessage, setInputMessage] = useState('')
-  const [isTyping, setIsTyping] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const { toast } = useToast()
+
+  // Chat mutation for sending messages
+  const chatMutation = useMutation({
+    mutationFn: async (message: string) => {
+      return await apiRequest('/api/chat', {
+        method: 'POST',
+        body: { message }
+      })
+    },
+    onSuccess: (data: ChatResponse) => {
+      setMessages(prev => [...prev, {
+        id: data.messageId,
+        role: 'assistant',
+        content: data.response,
+        timestamp: new Date(),
+        isArabic: /[\u0600-\u06FF]/.test(data.response)
+      }])
+    },
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        })
+        setTimeout(() => {
+          window.location.href = "/api/login"
+        }, 500)
+        return
+      }
+      
+      toast({
+        title: "Chat Error",
+        description: error.message || "Failed to send message",
+        variant: "destructive",
+      })
+    }
+  })
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -54,7 +101,7 @@ export default function ChatInterface({
   }, [messages])
 
   const handleSendMessage = () => {
-    if (!inputMessage.trim() || !isConnected) return
+    if (!inputMessage.trim() || !isConnected || chatMutation.isPending) return
 
     const userMessage: ChatMessage = {
       id: Date.now().toString(),
@@ -65,27 +112,14 @@ export default function ChatInterface({
     }
 
     setMessages(prev => [...prev, userMessage])
+    const messageToSend = inputMessage
     setInputMessage('')
-    setIsTyping(true)
 
-    console.log('Message sent:', inputMessage)
-    onSendMessage?.(inputMessage)
+    console.log('Message sent:', messageToSend)
+    onSendMessage?.(messageToSend)
 
-    // Simulate AI response
-    setTimeout(() => {
-      const aiResponse: ChatMessage = {
-        id: (Date.now() + 1).toString(),
-        role: 'assistant',
-        content: userMessage.isArabic 
-          ? 'هذا مثال على رد الذكاء الاصطناعي. في التطبيق الحقيقي، سيقوم Gemini بالرد على سؤالك بتفصيل أكثر حول موضوع التكنولوجيا الحيوية.'
-          : 'This is a sample AI response. In the real app, Gemini would provide detailed answers about biotechnology concepts, explain complex terms, and help with your studies.',
-        timestamp: new Date(),
-        isArabic: userMessage.isArabic
-      }
-      
-      setMessages(prev => [...prev, aiResponse])
-      setIsTyping(false)
-    }, 2000)
+    // Send to real API
+    chatMutation.mutate(messageToSend)
   }
 
   const handleKeyPress = (e: React.KeyboardEvent) => {
@@ -172,7 +206,7 @@ export default function ChatInterface({
         ))}
 
         {/* Typing Indicator */}
-        {isTyping && (
+        {chatMutation.isPending && (
           <div className="flex gap-3 justify-start">
             <Avatar className="w-8 h-8 mt-1">
               <AvatarFallback className="bg-secondary">
@@ -209,7 +243,7 @@ export default function ChatInterface({
           
           <Button
             onClick={handleSendMessage}
-            disabled={!inputMessage.trim() || !isConnected}
+            disabled={!inputMessage.trim() || !isConnected || chatMutation.isPending}
             size="icon"
             className="mb-1"
             data-testid="button-send-message"

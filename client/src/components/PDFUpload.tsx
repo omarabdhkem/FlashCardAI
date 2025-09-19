@@ -1,4 +1,8 @@
 import { useState, useCallback } from 'react'
+import { useMutation } from '@tanstack/react-query'
+import { apiRequest, queryClient } from '@/lib/queryClient'
+import { useToast } from '@/hooks/use-toast'
+import { isUnauthorizedError } from '@/lib/authUtils'
 import { useDropzone } from 'react-dropzone'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -13,13 +17,74 @@ interface UploadedFile {
 }
 
 interface PDFUploadProps {
-  onFilesProcessed?: (files: UploadedFile[]) => void
+  onFilesProcessed?: (result: any) => void
   maxFiles?: number
 }
 
 export default function PDFUpload({ onFilesProcessed, maxFiles = 5 }: PDFUploadProps) {
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([])
-  const [isProcessing, setIsProcessing] = useState(false)
+  const { toast } = useToast()
+
+  // PDF processing mutation
+  const processPDFMutation = useMutation({
+    mutationFn: async ({ file, title, subject }: { file: File, title?: string, subject?: string }) => {
+      const formData = new FormData()
+      formData.append('pdf', file)
+      if (title) formData.append('title', title)
+      if (subject) formData.append('subject', subject)
+      
+      return await apiRequest('/api/upload-pdf', {
+        method: 'POST',
+        body: formData
+      })
+    },
+    onSuccess: (result, { file }) => {
+      setUploadedFiles(prev => 
+        prev.map(f => 
+          f.file.name === file.name
+            ? { ...f, status: 'completed' }
+            : f
+        )
+      )
+      
+      toast({
+        title: "Success!",
+        description: `Generated ${result.flashcards.length} flashcards from ${file.name}`,
+        variant: "default",
+      })
+      
+      // Invalidate study sets cache to refresh data
+      queryClient.invalidateQueries({ queryKey: ['/api/study-sets'] })
+      onFilesProcessed?.(result)
+    },
+    onError: (error: Error, { file }) => {
+      setUploadedFiles(prev => 
+        prev.map(f => 
+          f.file.name === file.name
+            ? { ...f, status: 'error' }
+            : f
+        )
+      )
+      
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        })
+        setTimeout(() => {
+          window.location.href = "/api/login"
+        }, 500)
+        return
+      }
+      
+      toast({
+        title: "Upload Failed",
+        description: error.message || `Failed to process ${file.name}`,
+        variant: "destructive",
+      })
+    }
+  })
 
   const onDrop = useCallback((acceptedFiles: File[]) => {
     console.log('Files dropped:', acceptedFiles.length)
@@ -33,45 +98,36 @@ export default function PDFUpload({ onFilesProcessed, maxFiles = 5 }: PDFUploadP
 
     setUploadedFiles(prev => [...prev, ...newFiles])
 
-    // Simulate upload and processing
+    // Process each file with real API
     newFiles.forEach(uploadedFile => {
-      // Simulate upload progress
-      const uploadInterval = setInterval(() => {
-        setUploadedFiles(prev => 
-          prev.map(f => 
-            f.id === uploadedFile.id && f.progress < 100
-              ? { ...f, progress: f.progress + 10 }
-              : f
-          )
+      // Start processing immediately
+      setUploadedFiles(prev => 
+        prev.map(f => 
+          f.id === uploadedFile.id
+            ? { ...f, status: 'processing', progress: 100 }
+            : f
         )
-      }, 200)
-
-      // Complete upload and start processing
-      setTimeout(() => {
-        clearInterval(uploadInterval)
-        setUploadedFiles(prev => 
-          prev.map(f => 
-            f.id === uploadedFile.id
-              ? { ...f, progress: 100, status: 'processing' }
-              : f
-          )
-        )
-
-        // Simulate AI processing
-        setTimeout(() => {
-          setUploadedFiles(prev => 
-            prev.map(f => 
-              f.id === uploadedFile.id
-                ? { ...f, status: 'completed' }
-                : f
-            )
-          )
-        }, 3000)
-      }, 2000)
+      )
+      
+      // Extract subject from filename or use default
+      const subject = extractSubjectFromFilename(uploadedFile.file.name)
+      
+      processPDFMutation.mutate({
+        file: uploadedFile.file,
+        subject
+      })
     })
-
-    onFilesProcessed?.(newFiles)
-  }, [onFilesProcessed])
+  }, [processPDFMutation])
+  
+  // Helper function to extract subject from filename
+  const extractSubjectFromFilename = (filename: string): string => {
+    const name = filename.toLowerCase()
+    if (name.includes('biology') || name.includes('bio')) return 'Biology'
+    if (name.includes('chemistry') || name.includes('chem')) return 'Chemistry'
+    if (name.includes('genetics') || name.includes('gene')) return 'Genetics'
+    if (name.includes('molecular')) return 'Molecular Biology'
+    return 'Biotechnology'
+  }
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
@@ -79,7 +135,7 @@ export default function PDFUpload({ onFilesProcessed, maxFiles = 5 }: PDFUploadP
       'application/pdf': ['.pdf']
     },
     maxFiles,
-    disabled: isProcessing
+    disabled: processPDFMutation.isPending
   })
 
   const removeFile = (id: string) => {
@@ -87,16 +143,7 @@ export default function PDFUpload({ onFilesProcessed, maxFiles = 5 }: PDFUploadP
     console.log('File removed:', id)
   }
 
-  const generateFlashcards = () => {
-    setIsProcessing(true)
-    console.log('Generating flashcards from uploaded files...')
-    
-    // Simulate processing
-    setTimeout(() => {
-      setIsProcessing(false)
-      console.log('Flashcards generated successfully!')
-    }, 2000)
-  }
+  // Remove the old generateFlashcards function as processing happens automatically
 
   return (
     <div className="space-y-6" data-testid="pdf-upload-container">
@@ -184,24 +231,13 @@ export default function PDFUpload({ onFilesProcessed, maxFiles = 5 }: PDFUploadP
             ))}
           </div>
 
-          {/* Generate Cards Button */}
-          {uploadedFiles.some(f => f.status === 'completed') && (
+          {/* Processing Status */}
+          {processPDFMutation.isPending && (
             <div className="mt-6 text-center">
-              <Button 
-                onClick={generateFlashcards}
-                disabled={isProcessing}
-                className="gap-2"
-                data-testid="button-generate-flashcards"
-              >
-                {isProcessing ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Generating Flashcards...
-                  </>
-                ) : (
-                  'Generate Flashcards with AI'
-                )}
-              </Button>
+              <div className="flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Processing with Gemini AI...
+              </div>
             </div>
           )}
         </Card>

@@ -1,4 +1,8 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
+import { useQuery, useMutation } from '@tanstack/react-query'
+import { apiRequest, queryClient } from '@/lib/queryClient'
+import { useToast } from '@/hooks/use-toast'
+import { isUnauthorizedError } from '@/lib/authUtils'
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -18,41 +22,79 @@ import {
   WifiOff
 } from 'lucide-react'
 
-// TODO: remove mock functionality - replace with real data from backend
-const mockFlashcards: FlashCardData[] = [
-  {
-    id: '1',
-    englishText: 'DNA (Deoxyribonucleic acid) is a double-stranded nucleic acid that carries genetic information in living organisms. It consists of four bases: adenine (A), thymine (T), guanine (G), and cytosine (C).',
-    arabicText: 'الحمض النووي (DNA) هو حمض نووي مزدوج الخيط يحمل المعلومات الوراثية في الكائنات الحية. يتكون من أربع قواعد: الأدنين (A) والثايمين (T) والجوانين (G) والسايتوزين (C).',
-    subject: 'Molecular Biology'
-  },
-  {
-    id: '2',
-    englishText: 'Protein synthesis is the process by which cells build proteins using the genetic information encoded in DNA and carried by RNA. It involves transcription and translation.',
-    arabicText: 'تخليق البروتين هو العملية التي تقوم بها الخلايا ببناء البروتينات باستخدام المعلومات الوراثية المشفرة في الحمض النووي والمحمولة بواسطة الحمض النووي الريبي. تتضمن عمليتي النسخ والترجمة.',
-    subject: 'Biochemistry'
-  },
-  {
-    id: '3',
-    englishText: 'CRISPR-Cas9 is a revolutionary gene-editing technology that allows scientists to make precise changes to DNA. It uses guide RNA to target specific DNA sequences.',
-    arabicText: 'تقنية CRISPR-Cas9 هي تقنية ثورية لتحرير الجينات تسمح للعلماء بإجراء تغييرات دقيقة على الحمض النووي. تستخدم الحمض النووي الريبي الموجه لاستهداف تسلسلات محددة من الحمض النووي.',
-    subject: 'Genetic Engineering'
-  }
-]
+// Interface for API data
+interface StudySet {
+  id: string
+  title: string
+  description: string
+  subject: string
+  flashcards: FlashCardData[]
+}
+
+interface ChatResponse {
+  response: string
+  messageId: string
+}
 
 interface HomeProps {
   userName?: string
-  isOffline?: boolean
 }
 
-export default function Home({ userName = "Student", isOffline = false }: HomeProps) {
+export default function Home({ userName = "Student" }: HomeProps) {
   const [currentPage, setCurrentPage] = useState('flashcards')
   const [currentCardIndex, setCurrentCardIndex] = useState(0)
-  const [studyStats] = useState({
-    cardsStudied: 127,
+  const [selectedStudySetId, setSelectedStudySetId] = useState<string | null>(null)
+  const { toast } = useToast()
+  const [isOffline, setIsOffline] = useState(!navigator.onLine)
+
+  // Check online status
+  useEffect(() => {
+    const handleOnline = () => setIsOffline(false)
+    const handleOffline = () => setIsOffline(true)
+    
+    window.addEventListener('online', handleOnline)
+    window.addEventListener('offline', handleOffline)
+    
+    return () => {
+      window.removeEventListener('online', handleOnline)
+      window.removeEventListener('offline', handleOffline)
+    }
+  }, [])
+
+  // Fetch study sets
+  const { data: studySets = [], isLoading: studySetsLoading } = useQuery({
+    queryKey: ['/api/study-sets'],
+    enabled: !isOffline,
+    onError: (error: Error) => {
+      if (isUnauthorizedError(error)) {
+        toast({
+          title: "Unauthorized",
+          description: "You are logged out. Logging in again...",
+          variant: "destructive",
+        })
+        setTimeout(() => {
+          window.location.href = "/api/login"
+        }, 500)
+      }
+    }
+  })
+
+  // Get current study set and flashcards
+  const currentStudySet = studySets.find((set: StudySet) => set.id === selectedStudySetId) || studySets[0]
+  const flashcards = currentStudySet?.flashcards || []
+  
+  // Auto-select first study set when data loads
+  useEffect(() => {
+    if (studySets.length > 0 && !selectedStudySetId) {
+      setSelectedStudySetId(studySets[0].id)
+    }
+  }, [studySets, selectedStudySetId])
+
+  const studyStats = {
+    cardsStudied: flashcards.length * 3, // Mock calculation
     studyStreak: 5,
     accuracy: 89
-  })
+  }
 
   const handlePageNavigation = (page: string) => {
     setCurrentPage(page)
@@ -60,7 +102,7 @@ export default function Home({ userName = "Student", isOffline = false }: HomePr
   }
 
   const handleNextCard = () => {
-    if (currentCardIndex < mockFlashcards.length - 1) {
+    if (currentCardIndex < flashcards.length - 1) {
       setCurrentCardIndex(currentCardIndex + 1)
     }
   }
@@ -69,6 +111,12 @@ export default function Home({ userName = "Student", isOffline = false }: HomePr
     if (currentCardIndex > 0) {
       setCurrentCardIndex(currentCardIndex - 1)
     }
+  }
+
+  const handleStudySetChange = (studySetId: string) => {
+    setSelectedStudySetId(studySetId)
+    setCurrentCardIndex(0)
+    console.log('Switched to study set:', studySetId)
   }
 
   const renderPageContent = () => {
@@ -173,21 +221,47 @@ export default function Home({ userName = "Student", isOffline = false }: HomePr
               </div>
             </div>
 
-            {mockFlashcards.length > 0 ? (
-              <FlashCard
-                card={mockFlashcards[currentCardIndex]}
-                currentIndex={currentCardIndex + 1}
-                totalCards={mockFlashcards.length}
-                onNext={handleNextCard}
-                onPrevious={handlePreviousCard}
-                showNavigation={true}
-              />
+            {studySetsLoading ? (
+              <Card className="p-12 text-center">
+                <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
+                <p className="text-muted-foreground">Loading your study materials...</p>
+              </Card>
+            ) : flashcards.length > 0 ? (
+              <div className="space-y-4">
+                {studySets.length > 1 && (
+                  <div className="flex flex-wrap gap-2">
+                    {studySets.map((studySet: StudySet) => (
+                      <Button
+                        key={studySet.id}
+                        variant={selectedStudySetId === studySet.id ? "default" : "outline"}
+                        size="sm"
+                        onClick={() => handleStudySetChange(studySet.id)}
+                        data-testid={`button-studyset-${studySet.id}`}
+                      >
+                        {studySet.title}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                <FlashCard
+                  card={flashcards[currentCardIndex]}
+                  currentIndex={currentCardIndex + 1}
+                  totalCards={flashcards.length}
+                  onNext={handleNextCard}
+                  onPrevious={handlePreviousCard}
+                  showNavigation={true}
+                />
+              </div>
             ) : (
               <Card className="p-12 text-center">
                 <Upload className="w-16 h-16 mx-auto text-muted-foreground mb-4" />
-                <h3 className="text-lg font-semibold mb-2">No flashcards yet</h3>
+                <h3 className="text-lg font-semibold mb-2">
+                  {studySets.length === 0 ? 'No study sets yet' : 'No flashcards in this set'}
+                </h3>
                 <p className="text-muted-foreground mb-6">
-                  Upload PDF files to generate your first set of study cards
+                  {studySets.length === 0 
+                    ? 'Upload PDF files to generate your first set of study cards'
+                    : 'This study set is empty. Try uploading more materials.'}
                 </p>
                 <Button onClick={() => setCurrentPage('upload')}>
                   Upload Materials
