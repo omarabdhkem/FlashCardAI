@@ -1,16 +1,22 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import multer from 'multer';
-// @ts-ignore\nconst pdfParse = require('pdf-parse');
+// @ts-ignore
+const pdfParse = require('pdf-parse');
 import { storage } from "./storage";
 import { supabaseStorage } from "./supabaseStorage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
 import { generateFlashcardsFromText, chatWithAI, analyzeImageForFlashcards } from "./gemini";
 import { insertStudySetSchema, insertFlashcardSchema, insertChatMessageSchema } from "@shared/schema";
 import { z } from 'zod';
+import session from 'express-session';
+import connectPgSimple from 'connect-pg-simple';
+// تم تعطيل استخدام Neon بسبب مشاكل المصادقة
+// import { pool } from './db';
+
 
 // Configure multer for file uploads
-const upload = multer({ 
+const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
   fileFilter: (req, file, cb) => {
@@ -69,7 +75,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const userId = req.user.claims.sub;
       const file = req.file;
-      
+
       if (!file) {
         return res.status(400).json({ message: 'No PDF file provided' });
       }
@@ -77,7 +83,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Extract text from PDF
       const pdfData = await pdfParse(file.buffer);
       const extractedText = pdfData.text;
-      
+
       if (!extractedText || extractedText.trim().length < 100) {
         return res.status(400).json({ message: 'PDF contains insufficient text for flashcard generation' });
       }
@@ -103,7 +109,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const studySet = await storage.createStudySet(studySetData);
 
       // Create flashcards
-      const flashcardsData = flashcardPairs.map(pair => 
+      const flashcardsData = flashcardPairs.map(pair =>
         insertFlashcardSchema.parse({
           studySetId: studySet.id,
           englishText: pair.english,
@@ -131,7 +137,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const userId = req.user.claims.sub;
       const { message, context } = req.body;
-      
+
       if (!message || typeof message !== 'string') {
         return res.status(400).json({ message: 'Message is required' });
       }
@@ -195,6 +201,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(500).json({ message: 'Failed to fetch flashcards' });
     }
   });
+
+  // استخدام session بدون PG store مؤقتاً لتجنب مشاكل المصادقة
+  app.use(
+    session({
+      secret: process.env.SESSION_SECRET || 'dev-secret-key-change-in-production',
+      resave: false,
+      saveUninitialized: false,
+      cookie: {
+        secure: process.env.NODE_ENV === 'production',
+        maxAge: 30 * 24 * 60 * 60 * 1000 // 30 days
+      }
+    })
+  );
 
   const httpServer = createServer(app);
   return httpServer;
