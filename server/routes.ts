@@ -1,8 +1,6 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import multer from 'multer';
-// @ts-ignore
-const pdfParse = require('pdf-parse');
 import { storage } from "./storage";
 import { supabaseStorage } from "./supabaseStorage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
@@ -81,6 +79,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       // Extract text from PDF
+      const pdfParse = (await import('pdf-parse')).default;
       const pdfData = await pdfParse(file.buffer);
       const extractedText = pdfData.text;
 
