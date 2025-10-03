@@ -201,14 +201,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // استخدام session بدون PG store مؤقتاً لتجنب مشاكل المصادقة
+  // استخدام session بدون PG store (session في الذاكرة فقط)
   app.use(
     session({
       secret: process.env.SESSION_SECRET || 'dev-secret-key-change-in-production',
       resave: false,
       saveUninitialized: false,
       cookie: {
-        secure: process.env.NODE_ENV === 'production',
+        secure: false, // تعطيل secure في التطوير
         maxAge: 30 * 24 * 60 * 60 * 1000 // 30 days
       }
     })
