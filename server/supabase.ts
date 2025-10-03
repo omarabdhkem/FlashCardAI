@@ -1,0 +1,19 @@
+
+import { createClient } from '@supabase/supabase-js';
+
+if (!process.env.SUPABASE_URL) {
+  throw new Error(
+    "SUPABASE_URL must be set. Please add it to your environment variables.",
+  );
+}
+
+if (!process.env.SUPABASE_ANON_KEY) {
+  throw new Error(
+    "SUPABASE_ANON_KEY must be set. Please add it to your environment variables.",
+  );
+}
+
+export const supabase = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_ANON_KEY
+);

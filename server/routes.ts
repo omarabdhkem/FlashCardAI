@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import multer from 'multer';
 // @ts-ignore\nconst pdfParse = require('pdf-parse');
 import { storage } from "./storage";
+import { supabaseStorage } from "./supabaseStorage";
 import { setupAuth, isAuthenticated } from "./replitAuth";
 import { generateFlashcardsFromText, chatWithAI, analyzeImageForFlashcards } from "./gemini";
 import { insertStudySetSchema, insertFlashcardSchema, insertChatMessageSchema } from "@shared/schema";
