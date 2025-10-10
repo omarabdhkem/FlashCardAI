@@ -1,4 +1,3 @@
-// from javascript_log_in_with_replit blueprint
 import { useQuery } from "@tanstack/react-query";
 
 interface User {

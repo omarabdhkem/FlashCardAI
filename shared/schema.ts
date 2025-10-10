@@ -1,75 +1,64 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, index, jsonb } from "drizzle-orm/pg-core";
+import { sqliteTable, text, integer } from "drizzle-orm/sqlite-core";
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-// Session storage table - from javascript_log_in_with_replit blueprint
-export const sessions = pgTable(
-  "sessions",
-  {
-    sid: varchar("sid").primaryKey(),
-    sess: jsonb("sess").notNull(),
-    expire: timestamp("expire").notNull(),
-  },
-  (table) => [index("IDX_session_expire").on(table.expire)],
-);
-
-// User storage table - from javascript_log_in_with_replit blueprint
-export const users = pgTable("users", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  email: varchar("email").unique(),
-  firstName: varchar("first_name"),
-  lastName: varchar("last_name"),
-  profileImageUrl: varchar("profile_image_url"),
-  createdAt: timestamp("created_at").defaultNow(),
-  updatedAt: timestamp("updated_at").defaultNow(),
+// User storage table
+export const users = sqliteTable("users", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  email: text("email").unique(),
+  firstName: text("first_name"),
+  lastName: text("last_name"),
+  profileImageUrl: text("profile_image_url"),
+  createdAt: integer("created_at", { mode: 'timestamp' }).$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: 'timestamp' }).$defaultFn(() => new Date()),
 });
 
 // Study sets - collections of flashcards
-export const studySets = pgTable("study_sets", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().references(() => users.id),
+export const studySets = sqliteTable("study_sets", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => users.id),
   title: text("title").notNull(),
   description: text("description"),
   subject: text("subject"),
   isPublic: integer("is_public").default(0), // 0 = private, 1 = public
-  createdAt: timestamp("created_at").defaultNow(),
-  updatedAt: timestamp("updated_at").defaultNow(),
+  createdAt: integer("created_at", { mode: 'timestamp' }).$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: 'timestamp' }).$defaultFn(() => new Date()),
 });
 
 // Individual flashcards
-export const flashcards = pgTable("flashcards", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  studySetId: varchar("study_set_id").notNull().references(() => studySets.id),
+export const flashcards = sqliteTable("flashcards", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  studySetId: text("study_set_id").notNull().references(() => studySets.id),
   englishText: text("english_text").notNull(),
   arabicText: text("arabic_text").notNull(),
   imageUrl: text("image_url"),
   subject: text("subject"),
   difficulty: integer("difficulty").default(1), // 1-5 scale
-  createdAt: timestamp("created_at").defaultNow(),
-  updatedAt: timestamp("updated_at").defaultNow(),
+  createdAt: integer("created_at", { mode: 'timestamp' }).$defaultFn(() => new Date()),
+  updatedAt: integer("updated_at", { mode: 'timestamp' }).$defaultFn(() => new Date()),
 });
 
 // Chat messages with AI
-export const chatMessages = pgTable("chat_messages", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().references(() => users.id),
-  role: varchar("role").notNull(), // 'user' or 'assistant'
+export const chatMessages = sqliteTable("chat_messages", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => users.id),
+  role: text("role").notNull(), // 'user' or 'assistant'
   content: text("content").notNull(),
   isArabic: integer("is_arabic").default(0), // 0 = English, 1 = Arabic
-  createdAt: timestamp("created_at").defaultNow(),
+  createdAt: integer("created_at", { mode: 'timestamp' }).$defaultFn(() => new Date()),
 });
 
 // User study progress
-export const studyProgress = pgTable("study_progress", {
-  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  userId: varchar("user_id").notNull().references(() => users.id),
-  flashcardId: varchar("flashcard_id").notNull().references(() => flashcards.id),
+export const studyProgress = sqliteTable("study_progress", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => users.id),
+  flashcardId: text("flashcard_id").notNull().references(() => flashcards.id),
   correctAnswers: integer("correct_answers").default(0),
   totalAttempts: integer("total_attempts").default(0),
-  lastStudied: timestamp("last_studied").defaultNow(),
-  nextReview: timestamp("next_review").defaultNow(),
+  lastStudied: integer("last_studied", { mode: 'timestamp' }).$defaultFn(() => new Date()),
+  nextReview: integer("next_review", { mode: 'timestamp' }).$defaultFn(() => new Date()),
   difficulty: integer("difficulty").default(1), // Spaced repetition difficulty
 });
 

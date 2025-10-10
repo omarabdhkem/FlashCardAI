@@ -3,7 +3,6 @@ import { createServer, type Server } from "http";
 import multer from 'multer';
 import { storage } from "./storage";
 import { supabaseStorage } from "./supabaseStorage";
-import { setupAuth, isAuthenticated } from "./replitAuth";
 import { generateFlashcardsFromText, chatWithAI, analyzeImageForFlashcards } from "./gemini";
 import { insertStudySetSchema, insertFlashcardSchema, insertChatMessageSchema } from "@shared/schema";
 import { z } from 'zod';
@@ -27,25 +26,11 @@ const upload = multer({
 });
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  // Setup authentication from javascript_log_in_with_replit blueprint
-  await setupAuth(app);
-
-  // Auth routes from javascript_log_in_with_replit blueprint
-  app.get('/api/auth/user', isAuthenticated, async (req: any, res) => {
-    try {
-      const userId = req.user.claims.sub;
-      const user = await storage.getUser(userId);
-      res.json(user);
-    } catch (error) {
-      console.error("Error fetching user:", error);
-      res.status(500).json({ message: "Failed to fetch user" });
-    }
-  });
 
   // Study Sets API
-  app.get('/api/study-sets', isAuthenticated, async (req: any, res) => {
+  app.get('/api/study-sets', async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = "1"; // Placeholder user ID
       const studySets = await storage.getStudySetsByUser(userId);
       res.json(studySets);
     } catch (error) {
@@ -54,7 +39,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.get('/api/study-sets/:id', isAuthenticated, async (req: any, res) => {
+  app.get('/api/study-sets/:id', async (req: any, res) => {
     try {
       const { id } = req.params;
       const studySetWithCards = await storage.getStudySetWithFlashcards(id);
@@ -69,9 +54,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // PDF Upload and Processing API
-  app.post('/api/upload-pdf', isAuthenticated, upload.single('pdf'), async (req: any, res) => {
+  app.post('/api/upload-pdf', upload.single('pdf'), async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = "1"; // Placeholder user ID
       const file = req.file;
 
       if (!file) {
@@ -132,9 +117,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Chat API with Gemini
-  app.post('/api/chat', isAuthenticated, async (req: any, res) => {
+  app.post('/api/chat', async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = "1"; // Placeholder user ID
       const { message, context } = req.body;
 
       if (!message || typeof message !== 'string') {
@@ -177,9 +162,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Get chat history
-  app.get('/api/chat/history', isAuthenticated, async (req: any, res) => {
+  app.get('/api/chat/history', async (req: any, res) => {
     try {
-      const userId = req.user.claims.sub;
+      const userId = "1"; // Placeholder user ID
       const limit = parseInt(req.query.limit as string) || 50;
       const chatHistory = await storage.getChatHistory(userId, limit);
       res.json(chatHistory);
@@ -190,7 +175,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Flashcards by study set
-  app.get('/api/flashcards/:studySetId', isAuthenticated, async (req: any, res) => {
+  app.get('/api/flashcards/:studySetId', async (req: any, res) => {
     try {
       const { studySetId } = req.params;
       const flashcards = await storage.getFlashcardsByStudySet(studySetId);
