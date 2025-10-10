@@ -3,7 +3,14 @@ import { GoogleGenAI, Modality } from "@google/genai";
 
 // DON'T DELETE THIS COMMENT - from javascript_gemini blueprint
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "" });
+let ai: GoogleGenAI;
+
+function getAiClient() {
+  if (!ai) {
+    ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "" });
+  }
+  return ai;
+}
 
 export interface FlashcardPair {
   english: string;
@@ -42,7 +49,7 @@ Respond with JSON in this exact format:
 }`;
 
   try {
-    const response = await ai.models.generateContent({
+    const response = await getAiClient().models.generateContent({
       model: "gemini-2.5-pro",
       config: {
         responseMimeType: "application/json",
@@ -95,7 +102,7 @@ export async function chatWithAI(message: string, context?: string): Promise<str
   ${context ? `Context: ${context}` : ''}`;
 
   try {
-    const response = await ai.models.generateContent({
+    const response = await getAiClient().models.generateContent({
       model: "gemini-2.5-flash",
       config: {
         systemInstruction: systemPrompt,
@@ -131,7 +138,7 @@ export async function analyzeImageForFlashcards(imagePath: string): Promise<Extr
   ];
 
   try {
-    const response = await ai.models.generateContent({
+    const response = await getAiClient().models.generateContent({
       model: "gemini-2.5-pro",
       contents: contents,
     });
@@ -153,7 +160,7 @@ export async function translateText(text: string, targetLanguage: 'arabic' | 'en
     : `Translate the following Arabic text to English, maintaining scientific accuracy: ${text}`;
 
   try {
-    const response = await ai.models.generateContent({
+    const response = await getAiClient().models.generateContent({
       model: "gemini-2.5-flash",
       contents: prompt,
     });
